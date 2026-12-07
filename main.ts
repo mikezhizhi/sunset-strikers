@@ -5,7 +5,7 @@
 //
 // Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output.
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DossierError, buildDossier } from './vendor/makefun-game.ts';
@@ -28,13 +28,22 @@ function copyTree(name: string): void {
 }
 
 function main(): void {
-  rmSync(outDir, { recursive: true, force: true });
+  // The grader mounts /output itself (mode 0777, owned by root): our user
+  // cannot remove, rename or chmod the mount point, so clear only the
+  // entries inside it — never the directory itself.
   mkdirSync(outDir, { recursive: true });
+  for (const entry of readdirSync(outDir)) {
+    rmSync(join(outDir, entry), { recursive: true, force: true });
+  }
   copyTree('game');
   copyTree('screenshots');
   const dossier = buildDossier(outDir, DOSSIER_CAPS);
   const dossierPath = join(outDir, 'dossier.json');
   writeFileSync(dossierPath, dossier);
+  // The grader reads /output as another user: pin the dossier world-readable
+  // whatever the process umask is (copied game/screenshot files are already
+  // mode 0444, their directories 0555).
+  chmodSync(dossierPath, 0o644);
   if (!existsSync(join(outDir, 'game', 'index.html'))) {
     throw new Error('Sunset Strikers: game/index.html did not reach the output');
   }
